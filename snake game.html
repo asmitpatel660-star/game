@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Snake Game</title>
+  <style>
+    :root {
+      --bg: #111827;        /* dark background */
+      --board: #0f172a;     /* board background */
+      --snake: #22d3ee;     /* cyan snake */
+      --food: #f59e0b;      /* amber food */
+      --grid: #1f2937;      /* grid lines */
+      --text: #e5e7eb;      /* light text */
+      --accent: #34d399;    /* green accents */
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(1200px circle at 20% 0%, #0b1020, var(--bg));
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    }
+    .wrap {
+      width: 420px;
+      max-width: 95vw;
+      text-align: center;
+    }
+    h1 { margin: 0 0 8px; font-weight: 700; letter-spacing: 0.5px; }
+    .hud {
+      display: flex; justify-content: space-between; align-items: center;
+      margin: 8px 0 12px; font-size: 14px;
+    }
+    .btn {
+      background: var(--accent); color: #0b111f;
+      border: none; padding: 6px 10px; border-radius: 6px; font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:active { transform: translateY(1px); }
+    canvas {
+      background: var(--board);
+      border-radius: 10px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35), inset 0 0 0 1px #0b1327;
+    }
+    .tips { margin-top: 10px; font-size: 12px; opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Snake Game</h1>
+    <div class="hud">
+      <div>Score: <span id="score">0</span></div>
+      <div>High: <span id="high">0</span></div>
+      <button class="btn" id="restart">Restart</button>
+    </div>
+    <canvas id="game" width="400" height="400"></canvas>
+    <div class="tips">Use arrow keys (↑ ↓ ← →). Press Space to pause/resume.</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const highEl = document.getElementById("high");
+    const restartBtn = document.getElementById("restart");
+
+    // Grid settings
+    const size = 20;                 // cell size (px)
+    const cells = canvas.width / size; // 20x20 grid
+
+    // Colors
+    const COLORS = {
+      grid: getComputedStyle(document.documentElement).getPropertyValue("--grid").trim(),
+      snake: getComputedStyle(document.documentElement).getPropertyValue("--snake").trim(),
+      food: getComputedStyle(document.documentElement).getPropertyValue("--food").trim()
+    };
+
+    // Game state
+    let snake, dir, nextDir, food, score, high, playing, tickMs, lastTime, acc;
+
+    function init() {
+      snake = [{ x: 10, y: 10 }];
+      dir = { x: 1, y: 0 };
+      nextDir = { x: 1, y: 0 };
+      food = spawnFood();
+      score = 0;
+      tickMs = 120;  // speed in ms (lower = faster)
+      acc = 0;
+      playing = true;
+      scoreEl.textContent = score;
+      high = Number(localStorage.getItem("snakeHigh") || 0);
+      highEl.textContent = high;
+      lastTime = performance.now();
+    }
+
+    function spawnFood() {
+      let f;
+      do {
+        f = { x: Math.floor(Math.random() * cells), y: Math.floor(Math.random() * cells) };
+      } while (snake.some(s => s.x === f.x && s.y === f.y));
+      return f;
+    }
+
+    function drawGrid() {
+      ctx.strokeStyle = COLORS.grid;
+      ctx.lineWidth = 1;
+      for (let i = 1; i < cells; i++) {
+        ctx.beginPath(); ctx.moveTo(i * size, 0); ctx.lineTo(i * size, canvas.height); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i * size); ctx.lineTo(canvas.width, i * size); ctx.stroke();
+      }
+    }
+
+    function drawRect(x, y, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
+    }
+
+    function step(dt) {
+      acc += dt;
+      if (acc < tickMs) return; // wait until tick time
+      acc = 0;
+
+      // update direction safely (no immediate 180 turns)
+      if ((nextDir.x !== -dir.x || nextDir.y !== -dir.y)) {
+        dir = nextDir;
+      }
+
+      // new head position
+      const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+      // wall wrap (feel free to change to collision)
+      head.x = (head.x + cells) % cells;
+      head.y = (head.y + cells) % cells;
+
+      // self collision
+      if (snake.some(s => s.x === head.x && s.y === head.y)) {
+        gameOver();
+        return;
+      }
+
+      snake.unshift(head);
+
+      // food eat
+      if (head.x === food.x && head.y === food.y) {
+        score += 1;
+        scoreEl.textContent = score;
+        food = spawnFood();
+        // slight speed-up on eat (optional)
+        tickMs = Math.max(70, tickMs - 2);
+      } else {
+        snake.pop();
+      }
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawGrid();
+      // food
+      drawRect(food.x, food.y, COLORS.food);
+      // snake
+      snake.forEach((s, i) => {
+        // subtle head glow
+        ctx.save();
+        if (i === 0) {
+          ctx.shadowColor = COLORS.snake;
+          ctx.shadowBlur = 8;
+        }
+        drawRect(s.x, s.y, COLORS.snake);
+        ctx.restore();
+      });
+    }
+
+    function loop(now) {
+      const dt = now - lastTime;
+      lastTime = now;
+      if (playing) {
+        step(dt);
+        render();
+      }
+      requestAnimationFrame(loop);
+    }
+
+    function gameOver() {
+      playing = false;
+      high = Math.max(high, score);
+      localStorage.setItem("snakeHigh", String(high));
+      highEl.textContent = high;
+
+      // overlay message
+      ctx.fillStyle = "rgba(0,0,0,0.5)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 24px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("Game Over", canvas.width / 2, canvas.height / 2 - 10);
+      ctx.font = "16px Arial";
+      ctx.fillText("Press Restart to play again", canvas.width / 2, canvas.height / 2 + 20);
+    }
+
+    // Controls
+    window.addEventListener("keydown", (e) => {
+      const k = e.key;
+      if (k === "ArrowUp") nextDir = { x: 0, y: -1 };
+      else if (k === "ArrowDown") nextDir = { x: 0, y: 1 };
+      else if (k === "ArrowLeft") nextDir = { x: -1, y: 0 };
+      else if (k === "ArrowRight") nextDir = { x: 1, y: 0 };
+      else if (k === " ") { playing = !playing; } // space toggles pause
+    });
+
+    restartBtn.addEventListener("click", () => {
+      init();
+    });
+
+    // start
+    init();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
